@@ -1,4 +1,5 @@
 .env*
+/project.md
 .venv/
 .git/
 build/

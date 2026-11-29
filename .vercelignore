@@ -1,0 +1,13 @@
+.env*
+/project.md
+.venv/
+.git/
+build/
+dist/
+data/local/
+tests/
+evals/**/*.jsonl
+evals/**/*source-review.json
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/

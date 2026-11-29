@@ -1,0 +1,14 @@
+**
+!Dockerfile
+!pyproject.toml
+!README.md
+!src/
+!src/**
+src/**/__pycache__/
+src/*.egg-info/
+!data/
+!data/corpus.json
+!evals/
+!evals/results/
+!evals/results/2026-11-28/
+!evals/results/2026-11-28/summary.json

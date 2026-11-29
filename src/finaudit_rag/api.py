@@ -1,9 +1,11 @@
 """FastAPI entry point for source-cited responses."""
 
 import hashlib
+import json
 import os
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from pathlib import Path
 from threading import BoundedSemaphore
 
@@ -11,7 +13,8 @@ import psycopg
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from redis import Redis
 
 from finaudit_rag.answer_service import AnswerService
@@ -23,6 +26,9 @@ from finaudit_rag.models import RERANKER_REVISION, CpuModels
 from finaudit_rag.planner import PROMPT_VERSION, ChatPlanner, PlannerUnavailable
 from finaudit_rag.retrieval import RETRIEVAL_VERSION, HybridRetriever
 from finaudit_rag.vector_store import PgChunkStore
+
+WEB = Path(__file__).with_name("web")
+BENCHMARK = Path("evals/results/2026-11-28/summary.json")
 
 REQUIRED = (
     "FINAUDIT_DATABASE_URL",
@@ -95,8 +101,16 @@ def create_app(service: AnswerService | None = None) -> FastAPI:
     """Assemble the API with its configured providers or a supplied test service."""
     if service is None:
         service, close = _runtime()
+        daily_limit = int(os.environ.get("FINAUDIT_DAILY_QUERY_LIMIT", "0"))
+        if daily_limit < 0:
+            raise ValueError("FINAUDIT_DAILY_QUERY_LIMIT must be nonnegative")
+        usage = PgChunkStore(os.environ["FINAUDIT_DATABASE_URL"]) if daily_limit else None
+        collection = os.environ["FINAUDIT_COLLECTION_ID"]
     else:
         close = None
+        usage = None
+        daily_limit = 0
+        collection = ""
     answer = service.answer
     capacity = BoundedSemaphore(1)
 
@@ -109,6 +123,21 @@ def create_app(service: AnswerService | None = None) -> FastAPI:
                 close()
 
     app = FastAPI(title="FinAudit-RAG", lifespan=lifespan)
+    app.mount("/ui", StaticFiles(directory=WEB), name="ui")
+
+    @app.get("/", include_in_schema=False)
+    def workspace() -> FileResponse:
+        return FileResponse(WEB / "index.html")
+
+    @app.get("/workspace-data", include_in_schema=False)
+    def workspace_data() -> JSONResponse:
+        manifest = Path(os.environ.get("FINAUDIT_MANIFEST", "data/corpus.json"))
+        return JSONResponse(
+            {
+                "documents": [asdict(document) for document in load_manifest(manifest)],
+                "benchmark": json.loads(BENCHMARK.read_text(encoding="utf-8")),
+            }
+        )
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_request: Request, _exc: RequestValidationError) -> JSONResponse:
@@ -123,6 +152,10 @@ def create_app(service: AnswerService | None = None) -> FastAPI:
         if not capacity.acquire(blocking=False):
             return _error(503, "busy", "The service is processing another request.")
         try:
+            if usage is not None and not usage.claim_query(collection, daily_limit):
+                return _error(
+                    429, "daily_limit", "Today's demo allowance has been used. Try tomorrow."
+                )
             return answer(payload.question)
         except PlannerUnavailable:
             return _error(

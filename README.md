@@ -2,9 +2,22 @@
 
 FinAudit-RAG is a source-cited question answering project for financial filings and regulatory circulars. It is designed for an analyst who needs to check a reported number, compare two financial periods, or locate a requirement in its source document.
 
-The first release will cover a fixed collection of public, digital-text Indian company filings and RBI or SEBI documents. A policy lookup should cite the PDF page. A calculation should show its cited inputs, period, units, and Python-computed result. A question without sufficient evidence should yield an explicit abstention.
+The public workspace covers a fixed collection of Indian company filings and RBI or SEBI documents. Try **Revenue growth**, **Annual figure**, or **RBI KYC policy**, then open the answer's cited PDF page. Use **Missing evidence** to see an abstention. [Live workspace](https://finaudit-rag.vercel.app)
 
-**Status** — Phases 0–3 are complete, including independent review of the fixed-corpus benchmark. The public web application and deployment are pending.
+## Architecture
+
+```mermaid
+flowchart LR
+    UI["Browser workspace"] --> API["FastAPI on Vercel"]
+    API --> DB["Neon PostgreSQL + pgvector"]
+    API --> Cells["Verified annual cells + Decimal"]
+    API --> Search["CPU embeddings + BM25 + reranker"]
+    Search --> Model["Groq excerpt selection"]
+    Cells --> UI
+    Model --> UI
+```
+
+The same FastAPI app serves the workspace, benchmark data, and query endpoint. Financial calculations use validated cells and Python arithmetic. Policy questions use retrieved passages with sensitive identifiers masked before any provider call.
 
 ## Development setup
 
@@ -61,13 +74,15 @@ Both pipelines completed the same 120 fixed regression questions over the pinned
 
 The candidate still produces two false answers in the unanswerable set and abstains on three answerable questions. Source review confirmed eight valid alternate citations rejected by strict page matching. The full report includes raw observations, scoring limits, inference estimates, and failure examples. [Evaluation report](evals/results/2026-11-28/README.md) · [Protocol](evals/README.md)
 
-## Run the answering API
+## Run the workspace and API
 
 Start the database and index the table-aware export. Set `FINAUDIT_DATABASE_URL` and the collection ID printed by indexing in `FINAUDIT_COLLECTION_ID`. Add the HTTPS Chat Completions URL, model ID, and API key for your provider to the ignored local `.env`. The variable names are in [.env.example](.env.example).
 
 ```sh
 python -m uvicorn finaudit_rag.api:create_app --factory --host 127.0.0.1 --port 8000
 ```
+
+Open [localhost:8000](http://localhost:8000) for the workspace. A non-root Docker image is also available from the repository's Dockerfile. [Deployment and recovery](docs/deployment.md)
 
 `GET /healthz` checks that the process is responding. Send a JSON object with a `question` field to `POST /query`. An answer contains page-cited source excerpts, a cited calculation with its operands, or a cited `lookup` for a single reported amount. An abstention includes the reason. Use fiscal years such as FY2025 in calculation questions. Figures must use INR crore and consistent source headings. Provider and database failures return structured 503 errors.
 

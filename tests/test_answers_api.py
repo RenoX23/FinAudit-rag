@@ -55,6 +55,19 @@ def service(
     return AnswerService({DOCUMENT.id: DOCUMENT}, lambda _query: [chunk], planner)
 
 
+def test_workspace_serves_assets_corpus_and_benchmark() -> None:
+    def unexpected(_request: httpx.Request) -> httpx.Response:
+        pytest.fail("Opening the workspace must not call the provider")
+
+    with TestClient(create_app(service(POLICY, unexpected))) as client:
+        assert "FinAudit" in client.get("/").text
+        for asset in ("styles.css", "app.js"):
+            assert client.get(f"/ui/{asset}").status_code == 200
+        data = client.get("/workspace-data").json()
+        assert data["documents"]
+        assert data["benchmark"]["candidate"]["correct_numeric"] == 29
+
+
 def test_policy_answer_cites_exact_page_and_masks_outbound_text() -> None:
     responses = []
 

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "fastapi",
+  "regions": ["sin1"],
+  "functions": {
+    "app.py": {
+      "includeFiles": "{data/corpus.json,evals/results/2026-11-28/summary.json,src/finaudit_rag/**}",
+      "maxDuration": 60
+    }
+  }
+}

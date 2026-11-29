@@ -20,3 +20,5 @@ dist/
 
 # Downloaded corpus and other generated local data
 /data/local/
+
+/.vercel/

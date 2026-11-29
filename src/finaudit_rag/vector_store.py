@@ -26,6 +26,12 @@ CREATE TABLE IF NOT EXISTS finaudit_chunks (
     PRIMARY KEY (collection_id, id),
     CHECK ((kind = 'table') = (table_data IS NOT NULL))
 );
+CREATE TABLE IF NOT EXISTS finaudit_query_usage (
+    collection_id text NOT NULL,
+    day date NOT NULL,
+    requests integer NOT NULL CHECK (requests > 0),
+    PRIMARY KEY (collection_id, day)
+);
 """
 FIELDS = "id, document_id, page, kind, text, table_data AS table"
 
@@ -97,6 +103,22 @@ class PgChunkStore:
                 (collection_id,),
             ).fetchall()
         return [chunk_from_record(row) for row in rows]
+
+    def claim_query(self, collection_id: str, daily_limit: int) -> bool:
+        """Atomically reserve one request in the shared UTC daily allowance."""
+        with psycopg.connect(self._database_url, connect_timeout=5) as connection:
+            claimed = connection.execute(
+                """
+                INSERT INTO finaudit_query_usage (collection_id, day, requests)
+                VALUES (%s, (now() AT TIME ZONE 'UTC')::date, 1)
+                ON CONFLICT (collection_id, day)
+                DO UPDATE SET requests = finaudit_query_usage.requests + 1
+                WHERE finaudit_query_usage.requests < %s
+                RETURNING requests
+                """,
+                (collection_id, daily_limit),
+            ).fetchone()
+        return claimed is not None
 
     def cosine_search(
         self, collection_id: str, query_vector: Sequence[float], limit: int

@@ -1,4 +1,5 @@
 import os
+from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 import psycopg
@@ -28,3 +29,15 @@ def test_pgvector_exact_search_and_atomic_replacement() -> None:
     with pytest.raises(psycopg.errors.UniqueViolation):
         store.replace_collection(collection, [first, first], [first_vector, other_vector])
     assert store.list_chunks(collection) == [first, other]
+
+
+def test_shared_daily_allowance_is_atomic() -> None:
+    if not (database_url := os.environ.get("FINAUDIT_TEST_DATABASE_URL")):
+        pytest.skip("requires an isolated PostgreSQL database")
+    store = PgChunkStore(database_url)
+    store.initialize()
+    collection = f"integration-{uuid4().hex}"
+    with ThreadPoolExecutor(max_workers=4) as workers:
+        claims = list(workers.map(lambda _: store.claim_query(collection, 3), range(8)))
+    assert sum(claims) == 3
+    assert not store.claim_query(collection, 3)
